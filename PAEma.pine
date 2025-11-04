@@ -1,0 +1,92 @@
+//@version=6
+indicator("PA EMA + Bar Count", overlay=true, max_labels_count=500)
+
+// === PA EMA 输入设置 ===
+length = input.int(20, "PA EMA Length", minval=1, group="PA EMA")
+
+// === Bar Count 标签设置 ===
+labelInterval      = input.int(3, 'Interval of Labels', minval = 1, group="Bar Count Labels")
+labelColorNormal   = input.color(#b8b8b8, 'Color of the Normal Labels', group="Bar Count Labels")
+labelColorHourMark = input.color(#ff8000, 'Color of the Hour-mark Labels', group="Bar Count Labels")
+labelColorRef      = input.color(#00bcd4, 'Color of K18', group="Bar Count Labels")
+
+// === EMA设置 ===
+ema1_length = input.int(20, 'EMA1 Length', minval = 1, group="EMAs")
+ema1_color = input.color(color.blue, 'EMA1 Color', group="EMAs")
+ema2_length = input.int(34, 'EMA2 Length', minval = 1, group="EMAs")
+ema2_color = input.color(color.red, 'EMA2 Color', group="EMAs")
+
+// Initialize EMA at bar 240
+var float value1 = na
+var float value2 = na
+
+// Calculate EMA (must be called on each bar for consistency)
+ema240 = ta.ema(close, 240)
+
+// Check if current bar is bar 240 (bar_index starts at 0, so 240 means index 239)
+if bar_index == 239
+    value1 := ema240
+    value2 := value1
+
+// Calculate time check (used after bar 240)
+timeHour = hour(time, "America/New_York")
+timeMinute = minute(time, "America/New_York")
+timeHHMM = timeHour * 100 + timeMinute
+fracPart = (timeHHMM - 30) / 100.0 - math.floor((timeHHMM - 30) / 100.0)
+timeCheck = fracPart == 0 or timeHHMM == 1315
+
+// After bar 240
+if bar_index > 239
+    if timeCheck
+        // Standard EMA update
+        value1 := value1[1] + (2.0 / (length + 1.0)) * (close - value1[1])
+        value2 := value1
+    else
+        // Alternative EMA update
+        value2 := value1 + (2.0 / (length + 1.0)) * (close - value1[1])
+
+// Plot the EMA (use value1 when timeCheck is true, value2 otherwise)
+plotValue = bar_index > 239 ? (timeCheck ? value1 : value2) : na
+plot(plotValue, "60 min 20EMA", color=color.blue, linewidth=2)
+
+// === 每日K線計數器：從每日第一根K線重新開始 ===
+var int counter = 1
+if dayofweek != dayofweek[1]
+    counter := 1
+else
+    counter += 1
+
+// === 特殊標記定義 ===
+hourMarkBars       = array.from(12, 24, 36, 48, 60, 72)
+refBarIndex        = 18
+
+// === 判斷標籤顏色用的輔助函數 ===
+isRefBar(_counter) =>
+    _counter == refBarIndex
+
+isHourMarkBar(_counter) =>
+    array.includes(hourMarkBars, _counter)
+
+getLabelColor(_counter) =>
+    if isRefBar(_counter)
+        labelColorRef
+    else if isHourMarkBar(_counter)
+        labelColorHourMark
+    else
+        labelColorNormal
+
+// === 建立標籤函數 ===
+createLabel(_text, _color) =>
+    label.new(bar_index,0,str.tostring(_text),style = label.style_none,yloc = yloc.belowbar,size = size.normal,textcolor = _color)
+
+// === 主邏輯：每隔 labelInterval 畫一次標籤 ===
+if counter % labelInterval == 0
+    colorToUse = getLabelColor(counter)
+    createLabel(counter, colorToUse)
+
+// === 繪製EMA ===
+ema1 = ta.ema(close, ema1_length)
+ema2 = ta.ema(close, ema2_length)
+
+plot(ema1, color=ema1_color, linewidth=1, title="EMA1")
+plot(ema2, color=ema2_color, linewidth=1, title="EMA2")
